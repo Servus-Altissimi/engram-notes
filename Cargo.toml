@@ -1,0 +1,22 @@
+[package]
+name = "engram"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Memory store for coding agents: notes that come to the agent, and nothing saved unasked"
+license = "MIT"
+repository = "https://github.com/Servus-Altissimi/engram-notes"
+
+[dependencies]
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+clap = { version = "4.6.10", features = ["derive"] }
+rmcp = { version = "3.16.0", features = ["server", "macros", "transport-io"] }
+schemars = "1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+tokio = { version = "1.55.0", features = ["macros", "rt", "io-std"] }
+
+[dev-dependencies]
+rmcp = { version = "3.16.0", features = ["client"] }
+tempfile = "3.27.0"
+tokio = { version = "1.55.0", features = ["macros", "rt"] }
