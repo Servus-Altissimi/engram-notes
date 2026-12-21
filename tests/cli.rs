@@ -132,6 +132,22 @@ fn stays_silent_in_the_other_profile() {
 }
 
 #[test]
+fn takes_an_answer_for_a_request() {
+    let rig = Rig::new();
+    let log = rig.0.path().join("log.jsonl");
+    let answer = |said: &str, text: &str| {
+        let line = json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": said }] } });
+        fs::write(&log, line.to_string()).unwrap();
+        let mut event = prompt(text);
+        event["transcript_path"] = json!(log);
+        rig.hook("personal", "prompt", event);
+        rig.run("personal", &["write", "a", "--about", "a", "--topics", "t"], "x", true).stdout
+    };
+    assert!(answer("Shall I fix the build?", "yes").starts_with(b"a waits"));
+    assert!(answer("Shall I archive these engram notes?", "yes, wipe them").starts_with(b"saved a"));
+}
+
+#[test]
 fn names_project_notes_at_the_start() {
     let rig = Rig::new();
     rig.note("focus", "How focus moves", "tiles", "x");

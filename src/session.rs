@@ -2,11 +2,13 @@
 
 use std::{
     fs,
+    io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     time::{Duration, SystemTime},
 };
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::store;
 
@@ -60,9 +62,18 @@ const ASIDES: [&str; 16] = [
     "memory leak",
 ];
 
+/// Words by which an agent's message brings up memory. "memory" alone is as often about RAM.
+const TOPIC: [&str; 4] = ["engram", "inbox", "remember", "onthouden"];
+/// How far back in a transcript to look for the agent's last message.
+const TAIL: u64 = 512 * 1024;
+
 #[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct State {
+    /// Notes the session got in full or by name on a prompt.
     pub shown: Vec<String>,
+    /// Notes named when the session started.
+    pub listed: Vec<String>,
     /// The user's latest message asked for a change to memory.
     pub asked: bool,
 }
@@ -91,6 +102,33 @@ impl Session {
     pub fn asked(&self) -> bool {
         self.load().asked
     }
+}
+
+/// True when the agent's last message in a Claude Code transcript was about memory, so that a bare "yes, do that"
+/// answers it. False when the transcript cannot be read.
+pub fn discussed(transcript: &Path) -> bool {
+    let tail = || -> std::io::Result<Vec<u8>> {
+        let mut file = fs::File::open(transcript)?;
+        let size = file.metadata()?.len();
+        file.seek(SeekFrom::Start(size.saturating_sub(TAIL)))?;
+        let mut raw = Vec::new();
+        file.read_to_end(&mut raw)?;
+        Ok(raw)
+    };
+    let raw = tail().unwrap_or_default();
+    let said = String::from_utf8_lossy(&raw).lines().rev().find_map(said);
+    said.is_some_and(|text| has_word(&text, &TOPIC))
+}
+
+/// What the agent told the user in one transcript line; None for tool calls, subagents and everything else.
+fn said(line: &str) -> Option<String> {
+    let record: Value = serde_json::from_str(line).ok()?;
+    if record["type"] != "assistant" || record["isSidechain"] == true {
+        return None;
+    }
+    let blocks = record["message"]["content"].as_array()?;
+    let text: Vec<&str> = blocks.iter().filter_map(|b| b["text"].as_str()).collect();
+    (!text.is_empty()).then(|| text.join(" "))
 }
 
 /// Removes the files of sessions untouched for two weeks.
@@ -136,9 +174,14 @@ pub fn asks(prompt: &str) -> bool {
     for aside in ASIDES {
         text = text.replace(aside, " ");
     }
+    has_word(&text, &ASKS)
+}
+
+fn has_word(text: &str, wanted: &[&str]) -> bool {
+    let text = text.to_lowercase();
     let words: Vec<&str> = text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
     let text = format!(" {} ", words.join(" "));
-    ASKS.iter().any(|a| text.contains(&format!(" {a} ")))
+    wanted.iter().any(|w| text.contains(&format!(" {w} ")))
 }
 
 #[cfg(test)]
@@ -170,6 +213,27 @@ mod tests {
             assert!(!asks(no), "{no}");
         }
         assert!(asks("<pasted_content id=\"a\">\nx\n</pasted_content id=\"a\"> remember this"));
+    }
+
+    #[test]
+    fn reads_the_last_message() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("t.jsonl");
+        let say = |text: &str, side: bool| {
+            let content = serde_json::json!([{ "type": "text", "text": text }]);
+            serde_json::json!({ "type": "assistant", "isSidechain": side, "message": { "content": content } })
+                .to_string()
+        };
+        let call = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"engram"}]}}"#;
+        let check = |lines: &[&str]| {
+            fs::write(&path, lines.join("\n")).unwrap();
+            discussed(&path)
+        };
+        let (notes, other) =
+            (say("Restore these `engram` notes?", false), say("The build used too much memory.", false));
+        assert!(check(&[&other, &notes]) && check(&[&notes, call, "{broken"]));
+        assert!(!check(&[&notes, &other]) && !check(&[&other, &say("engram", true)]) && !check(&[]));
+        assert!(!discussed(&dir.path().join("none")));
     }
 
     #[test]

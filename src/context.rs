@@ -32,6 +32,8 @@ pub struct Event {
     pub cwd: String,
     #[serde(default)]
     pub prompt: String,
+    #[serde(default)]
+    pub transcript_path: String,
     /// How the session started: startup, resume, clear or compact.
     #[serde(default)]
     pub source: String,
@@ -45,7 +47,7 @@ pub fn on_prompt(store: &Store, sessions: &Path, event: &Event) -> Result<Option
     }
     let session = Session::new(sessions, &event.session_id);
     let mut state = session.as_ref().map(Session::load).unwrap_or_default();
-    state.asked = session::asks(&event.prompt);
+    state.asked = session::asks(&event.prompt) || session::discussed(Path::new(&event.transcript_path));
     let entries = store.notes()?;
     let picked = pick(&entries, &edges(&session::typed(&event.prompt)), &project(&event.cwd), &state.shown);
     state.shown.extend(picked.full.iter().chain(&picked.named).map(|e| e.note.name.clone()));
