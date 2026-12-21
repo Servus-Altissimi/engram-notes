@@ -92,6 +92,7 @@ fn adds_matching_notes_once() {
     assert!(first.contains("No blue anywhere.") && !first.contains("Something else"), "{first}");
     assert_eq!(rig.hook("personal", "prompt", ask.clone()), "");
     assert_eq!(rig.hook("personal", "prompt", prompt("what is the weather like")), "");
+    // Without a list at the start, a subject is named when it comes up.
     let named = rig.hook("personal", "prompt", prompt("ok open kicad with the new board files and look at the traces"));
     assert!(named.contains("- kicad: Notes about kicad") && !named.contains("Something else"), "{named}");
     // A compaction drops the note from the conversation, a resume does not.
@@ -148,9 +149,29 @@ fn takes_an_answer_for_a_request() {
 }
 
 #[test]
+fn lists_every_note_while_they_are_few() {
+    let rig = Rig::new();
+    rig.fill();
+    let start = |source: &str| rig.hook("personal", "start", json!({ "session_id": "s1", "source": source }));
+    let text = start("startup");
+    assert!(text.contains("Every note there is") && text.contains("- kicad: Notes about kicad"), "{text}");
+    let subject = prompt("ok open kicad with the new board files and look at the traces");
+    assert_eq!(rig.hook("personal", "prompt", subject), "");
+    assert!(start("resume").contains("- kicad"));
+    for n in 0..40 {
+        rig.note(&format!("n{n}"), &"long ".repeat(35), "other", "x");
+    }
+    assert!(!start("startup").contains("- kicad"));
+}
+
+#[test]
 fn names_project_notes_at_the_start() {
     let rig = Rig::new();
     rig.note("focus", "How focus moves", "tiles", "x");
+    // Too many to list them all.
+    for n in 0..40 {
+        rig.note(&format!("n{n}"), &"long ".repeat(35), "other", "x");
+    }
     let start =
         |cwd: &Path| rig.hook("personal", "start", json!({ "session_id": "s1", "cwd": cwd, "source": "startup" }));
     let repo = rig.0.path().join("moved/tiles");

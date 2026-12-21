@@ -22,6 +22,8 @@ const SCORE: f64 = 9.0;
 const NEAR: f64 = 0.6;
 /// A long prompt is judged by its beginning and end.
 const EDGE: usize = 1_200;
+/// A session starts with every note's description while they fit in this many characters.
+const LIST_CHARS: usize = 6_000;
 const PROJECT_NOTES: usize = 12;
 
 #[derive(Debug, Default, Deserialize)]
@@ -49,7 +51,8 @@ pub fn on_prompt(store: &Store, sessions: &Path, event: &Event) -> Result<Option
     let mut state = session.as_ref().map(Session::load).unwrap_or_default();
     state.asked = session::asks(&event.prompt) || session::discussed(Path::new(&event.transcript_path));
     let entries = store.notes()?;
-    let picked = pick(&entries, &edges(&session::typed(&event.prompt)), &project(&event.cwd), &state.shown);
+    let mut picked = pick(&entries, &edges(&session::typed(&event.prompt)), &project(&event.cwd), &state.shown);
+    picked.named.retain(|e| !state.listed.contains(&e.note.name));
     state.shown.extend(picked.full.iter().chain(&picked.named).map(|e| e.note.name.clone()));
     if let Some(session) = session {
         session.save(&state)?;
@@ -116,32 +119,39 @@ pub fn pick<'a>(entries: &'a [Entry], query: &str, project: &[String], shown: &[
     out
 }
 
-/// How memory works here, and which notes the current project has.
+/// How memory works here, and what the notes are about: all of them while they are few, else those of the project.
 pub fn on_start(store: &Store, sessions: &Path, event: &Event) -> Result<String> {
     session::sweep(sessions);
-    if let Some(session) = Session::new(sessions, &event.session_id)
-        && event.source != "resume"
-    {
-        session.save(&State::default())?;
+    let project = project(&event.cwd);
+    let mut entries = store.notes()?;
+    let on_project = |e: &Entry| e.note.topics.iter().any(|t| project.contains(t));
+    entries.sort_by_key(|e| (!on_project(e), std::cmp::Reverse(e.note.checked.clone())));
+    let line = |e: &Entry| format!("- {}: {}\n", e.note.name, e.note.about);
+    let all = entries.iter().map(|e| line(e).chars().count()).sum::<usize>() <= LIST_CHARS;
+    let listed: Vec<&Entry> = if all {
+        entries.iter().collect()
+    } else {
+        entries.iter().filter(|e| on_project(e)).take(PROJECT_NOTES).collect()
+    };
+    if let Some(session) = Session::new(sessions, &event.session_id) {
+        // A resumed session still holds the notes it was shown.
+        let mut state = if event.source == "resume" { session.load() } else { State::default() };
+        state.listed = listed.iter().map(|e| e.note.name.clone()).collect();
+        session.save(&state)?;
     }
     let mut out = String::from(
-        "Long-term memory is engram (MCP server `engram`). Notes that match a message are added to it automatically; \
-         `recall` searches the rest. `remember` saves what the user asks to keep. Without being asked, propose a note only \
-         for a correction or decision of the user's that later sessions need and the code does not show; it waits in an \
-         inbox until the user keeps it.\n",
+        "Long-term memory is engram (MCP server `engram`). Notes that share words with a message are added to it \
+         automatically. `remember` saves what the user asks to keep. Without being asked, propose a note only for a \
+         correction or decision of the user's that later sessions need and the code does not show; it waits in an inbox \
+         until the user keeps it.\n",
     );
-    let project = project(&event.cwd);
-    let entries = store.notes()?;
-    let mut own: Vec<&Entry> = entries.iter().filter(|e| e.note.topics.iter().any(|t| project.contains(t))).collect();
-    own.sort_by(|a, b| b.note.checked.cmp(&a.note.checked).then_with(|| a.note.name.cmp(&b.note.name)));
-    if !own.is_empty() {
-        out += "\nNotes on this project, by name for `recall`:\n";
-        for entry in own.iter().take(PROJECT_NOTES) {
-            out += &format!("- {}: {}\n", entry.note.name, entry.note.about);
-        }
-        if own.len() > PROJECT_NOTES {
-            out += &format!("- and {} more\n", own.len() - PROJECT_NOTES);
-        }
+    if !listed.is_empty() {
+        out += if all {
+            "\nEvery note there is. `recall` one by name when it bears on a request, also when no word matches:\n"
+        } else {
+            "\nNotes on this project, by name for `recall`, which also searches the rest:\n"
+        };
+        listed.iter().for_each(|e| out += &line(e));
     }
     Ok(out)
 }
