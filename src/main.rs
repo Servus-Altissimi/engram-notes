@@ -185,7 +185,10 @@ fn run(cli: Cli) -> Result<()> {
                 }
             }
         }
-        Command::Retopic { old, new } => println!("{}", store()?.retopic(&old, &new)?.join("\n")),
+        Command::Retopic { old, new } => decide(&paths, vec![old], |old| {
+            println!("{}", store()?.retopic(old, &new)?.join("\n"));
+            Ok(())
+        })?,
         Command::Match => {
             let entries = store()?.notes()?;
             let cwd = env::current_dir().unwrap_or_default();

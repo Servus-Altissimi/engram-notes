@@ -180,6 +180,15 @@ fn ends_a_request_when_the_hook_fails() {
 }
 
 #[test]
+fn leaves_topics_to_the_user() {
+    let rig = Rig::new();
+    rig.note("a", "About a", "old", "x");
+    assert!(!rig.run("personal", &["retopic", "old", "new"], "", true).status.success());
+    assert!(!rig.ok("personal", &["show", "a"], "").contains("new"));
+    assert_eq!(rig.ok("personal", &["retopic", "old", "new"], ""), "a\n");
+}
+
+#[test]
 fn lists_every_note_while_they_are_few() {
     let rig = Rig::new();
     rig.fill();
