@@ -132,20 +132,37 @@ fn stays_silent_in_the_other_profile() {
     assert!(rig.ok("personal", &["list"], "").contains("anki"));
 }
 
-#[test]
-fn takes_an_answer_for_a_request() {
+/// True when an agent may save after the user answered what it said.
+fn may_save(said: &str, answer: &str) -> bool {
     let rig = Rig::new();
     let log = rig.0.path().join("log.jsonl");
-    let answer = |said: &str, text: &str| {
-        let line = json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": said }] } });
-        fs::write(&log, line.to_string()).unwrap();
-        let mut event = prompt(text);
-        event["transcript_path"] = json!(log);
-        rig.hook("personal", "prompt", event);
-        rig.run("personal", &["write", "a", "--about", "a", "--topics", "t"], "x", true).stdout
-    };
-    assert!(answer("Shall I fix the build?", "yes").starts_with(b"a waits"));
-    assert!(answer("Shall I archive these engram notes?", "yes, wipe them").starts_with(b"saved a"));
+    let line = json!({ "type": "assistant", "message": { "content": [{ "type": "text", "text": said }] } });
+    fs::write(&log, line.to_string()).unwrap();
+    let mut event = prompt(answer);
+    event["transcript_path"] = json!(log);
+    rig.hook("personal", "prompt", event);
+    let out = rig.run("personal", &["write", "a", "--about", "a", "--topics", "t"], "x", true);
+    out.stdout.starts_with(b"saved a")
+}
+
+#[test]
+fn takes_an_answer_for_a_request() {
+    let ask = "Shall I archive these engram notes?";
+    assert!(may_save(ask, "yes, wipe them") && may_save(ask, "the first two"));
+    assert!(!may_save("Shall I fix the build?", "yes"));
+}
+
+#[test]
+fn takes_no_for_a_no() {
+    for no in ["no", "No, leave them", "nope", "don't", "nee", "stop"] {
+        assert!(!may_save("Shall I archive these engram notes?", no), "{no}");
+    }
+    assert!(may_save("Shall I archive these engram notes?", "nothing against it"));
+}
+
+#[test]
+fn needs_a_question_for_an_answer() {
+    assert!(!may_save("Done. Two notes wait in the engram inbox.", "ok now build it"));
 }
 
 #[test]

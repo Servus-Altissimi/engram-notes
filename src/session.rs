@@ -64,6 +64,8 @@ const ASIDES: [&str; 16] = [
 
 /// Words by which an agent's message brings up memory. "memory" alone is as often about RAM.
 const TOPIC: [&str; 4] = ["engram", "inbox", "remember", "onthouden"];
+/// First words of an answer that turns a question down.
+const NO: [&str; 10] = ["no", "nope", "nah", "not", "don", "dont", "never", "stop", "nee", "niet"];
 /// How far back in a transcript to look for the agent's last message.
 const TAIL: u64 = 512 * 1024;
 
@@ -104,9 +106,15 @@ impl Session {
     }
 }
 
-/// True when the agent's last message in a Claude Code transcript was about memory, so that a bare "yes, do that"
-/// answers it. False when the transcript cannot be read.
-pub fn discussed(transcript: &Path) -> bool {
+/// True when a prompt answers a question about memory with anything but a no, as in a bare "yes, do that".
+pub fn answers(prompt: &str, transcript: &Path) -> bool {
+    let text = typed(prompt).to_lowercase();
+    let first = text.split(|c: char| !c.is_alphanumeric()).find(|w| !w.is_empty());
+    first.is_some_and(|w| !NO.contains(&w)) && asked_about_memory(transcript)
+}
+
+/// Whether the agent's last message in a Claude Code transcript did. False when the transcript cannot be read.
+fn asked_about_memory(transcript: &Path) -> bool {
     let tail = || -> std::io::Result<Vec<u8>> {
         let mut file = fs::File::open(transcript)?;
         let size = file.metadata()?.len();
@@ -117,7 +125,7 @@ pub fn discussed(transcript: &Path) -> bool {
     };
     let raw = tail().unwrap_or_default();
     let said = String::from_utf8_lossy(&raw).lines().rev().find_map(said);
-    said.is_some_and(|text| has_word(&text, &TOPIC))
+    said.is_some_and(|text| text.contains('?') && has_word(&text, &TOPIC))
 }
 
 /// What the agent told the user in one transcript line; None for tool calls, subagents and everything else.
@@ -227,13 +235,13 @@ mod tests {
         let call = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"engram"}]}}"#;
         let check = |lines: &[&str]| {
             fs::write(&path, lines.join("\n")).unwrap();
-            discussed(&path)
+            asked_about_memory(&path)
         };
         let (notes, other) =
             (say("Restore these `engram` notes?", false), say("The build used too much memory.", false));
         assert!(check(&[&other, &notes]) && check(&[&notes, call, "{broken"]));
-        assert!(!check(&[&notes, &other]) && !check(&[&other, &say("engram", true)]) && !check(&[]));
-        assert!(!discussed(&dir.path().join("none")));
+        assert!(!check(&[&notes, &other]) && !check(&[&other, &say("engram?", true)]) && !check(&[]));
+        assert!(!asked_about_memory(&dir.path().join("none")));
     }
 
     #[test]
