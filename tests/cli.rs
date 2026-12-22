@@ -166,6 +166,20 @@ fn needs_a_question_for_an_answer() {
 }
 
 #[test]
+fn ends_a_request_when_the_hook_fails() {
+    let rig = Rig::new();
+    rig.hook("personal", "prompt", prompt("remember this please"));
+    // A folder with the name of a note cannot be read.
+    let odd = rig.0.path().join("home/data/personal/odd.md");
+    fs::create_dir_all(&odd).unwrap();
+    let args = ["hook", "prompt", "--profile", "personal"];
+    assert!(!rig.run("personal", &args, &prompt("now build it").to_string(), false).status.success());
+    fs::remove_dir(&odd).unwrap();
+    let out = rig.run("personal", &["write", "a", "--about", "a", "--topics", "t"], "x", true);
+    assert!(out.stdout.starts_with(b"a waits"));
+}
+
+#[test]
 fn lists_every_note_while_they_are_few() {
     let rig = Rig::new();
     rig.fill();

@@ -50,6 +50,10 @@ pub fn on_prompt(store: &Store, sessions: &Path, event: &Event) -> Result<Option
     let session = Session::new(sessions, &event.session_id);
     let mut state = session.as_ref().map(Session::load).unwrap_or_default();
     state.asked = session::asks(&event.prompt) || session::answers(&event.prompt, Path::new(&event.transcript_path));
+    // Before anything that can fail, so that an earlier yes never outlives this message.
+    if let Some(session) = &session {
+        session.save(&state)?;
+    }
     let entries = store.notes()?;
     let mut picked = pick(&entries, &edges(&session::typed(&event.prompt)), &project(&event.cwd), &state.shown);
     picked.named.retain(|e| !state.listed.contains(&e.note.name));
