@@ -176,7 +176,7 @@ fn edit(dir: &Path, change: impl FnOnce(&mut Map<String, Value>) -> Result<()>) 
     }
     let backup = dir.join("settings.json.pre-engram");
     if !backup.exists() {
-        store::write(&backup, &raw)?;
+        fs::copy(&path, &backup).map_err(|e| Error::Io(backup, e))?;
     }
     store::write(&path, &pretty(&Value::Object(settings)))
 }

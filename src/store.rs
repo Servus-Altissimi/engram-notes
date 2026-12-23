@@ -497,10 +497,16 @@ fn read_dir(dir: &Path) -> Result<Vec<(String, String)>> {
     Ok(out)
 }
 
+/// Replaces a file in one step. A link stays a link, and the file keeps its permissions.
 pub(crate) fn write(path: &Path, text: &str) -> Result<()> {
+    let path = &path.canonicalize().unwrap_or_else(|_| path.into());
     let dir = path.parent().expect("a file in a folder");
     fs::create_dir_all(dir).at(dir)?;
     let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    fs::write(&tmp, "").at(&tmp)?;
+    if let Ok(old) = fs::metadata(path) {
+        fs::set_permissions(&tmp, old.permissions()).at(&tmp)?;
+    }
     fs::write(&tmp, text).at(&tmp)?;
     fs::rename(&tmp, path).at(path)
 }

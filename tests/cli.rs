@@ -1,6 +1,7 @@
 use std::{
     fs,
     io::Write,
+    os::unix::fs::{PermissionsExt, symlink},
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
 };
@@ -240,6 +241,23 @@ fn installs_and_uninstalls() {
     assert_eq!(rig.read("personal"), serde_json::from_str::<Value>(SETTINGS).unwrap());
     let keys: Vec<_> = rig.read("personal").as_object().unwrap().keys().cloned().collect();
     assert_eq!(keys, ["model", "hooks", "theme"]);
+}
+
+#[test]
+fn keeps_a_linked_settings_file() {
+    let rig = Rig::new();
+    let (link, file) = (rig.settings("personal"), rig.0.path().join("dotfiles.json"));
+    fs::rename(&link, &file).unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+    symlink(&file, &link).unwrap();
+    let backup = rig.dir("personal").join("settings.json.pre-engram");
+    fs::remove_file(&backup).unwrap();
+    rig.ok("personal", &["uninstall"], "");
+    assert!(link.is_symlink());
+    assert_eq!(rig.read("personal"), serde_json::from_str::<Value>(SETTINGS).unwrap());
+    for path in [file, backup] {
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    }
 }
 
 #[test]
